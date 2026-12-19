@@ -709,14 +709,14 @@
     .camera-box {
       position: fixed;
       right: 16px;
-      bottom: 36px;
+      bottom: 38px;
       z-index: 22;
-      width: 156px;
-      border-radius: 12px;
+      width: 218px;
+      border-radius: 14px;
       overflow: hidden;
-      border: 1px solid var(--border-soft);
-      background: rgba(10, 5, 14, 0.8);
-      box-shadow: 0 8px 28px rgba(0, 0, 0, 0.58);
+      border: 1.5px solid var(--border-soft);
+      background: rgba(10, 5, 14, 0.84);
+      box-shadow: 0 10px 32px rgba(0, 0, 0, 0.65), 0 0 18px var(--accent-glow);
       display: none;
     }
 
@@ -724,13 +724,30 @@
       display: block;
     }
 
-    .camera-box video {
+    .camera-media {
+      position: relative;
       width: 100%;
-      height: 112px;
+      height: 158px;
+      background: #000;
+    }
+
+    .camera-media video {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
       object-fit: cover;
       transform: scaleX(-1);
       display: block;
       background: #000;
+    }
+
+    #camera-overlay {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      pointer-events: none;
     }
 
     .camera-status {
@@ -796,11 +813,11 @@
       .divider { display: none; }
       .user-badge { display: none !important; }
       .camera-box {
-        width: 112px;
+        width: 148px;
         right: 10px;
         bottom: 132px;
       }
-      .camera-box video { height: 80px; }
+      .camera-media { height: 108px; }
       .focus-hud { bottom: 122px; }
     }
   </style>
@@ -849,7 +866,6 @@
        ============================================================ -->
   <div id="canvas-container"></div>
   <div class="vignette"></div>
-  <canvas id="hand-overlay"></canvas>
 
   <div id="user-badge" class="user-badge">
     <span class="user-dot"></span>
@@ -896,7 +912,10 @@
   </div>
 
   <div id="camera-box" class="camera-box">
-    <video id="webcam" autoplay playsinline muted></video>
+    <div class="camera-media">
+      <video id="webcam" autoplay playsinline muted></video>
+      <canvas id="camera-overlay"></canvas>
+    </div>
     <div id="camera-status" class="camera-status">Đang khởi tạo...</div>
   </div>
 
@@ -1021,10 +1040,14 @@
         lastDetectedGesture: 'NONE',
         gestureStableSince: 0,
         appliedGesture: 'NONE',
-        // Swipe detection when holding Fist/Pinch with hand A and waving hand B!
+        // Smooth dual-photo glide transition + swipe detection
+        prevFocusedIndex: -1,
+        prevSlideOffset: 0,
+        prevSlideDir: 1,
         swipeLastX: null,
         swipeCooldown: 0,
         swipeSlideOffset: 0,
+        lastScanTickMs: 0,
         // Music
         musicStarted: false,
         musicPlaying: false
@@ -1044,8 +1067,8 @@
       const btnPinSubmit = document.getElementById('btn-pin-submit');
 
       const container = document.getElementById('canvas-container');
-      const handOverlay = document.getElementById('hand-overlay');
-      const handCtx = handOverlay.getContext('2d');
+      const cameraOverlay = document.getElementById('camera-overlay');
+      const handCtx = cameraOverlay.getContext('2d');
       const userBadge = document.getElementById('user-badge');
       const userBadgeText = document.getElementById('user-badge-text');
 
@@ -1078,8 +1101,10 @@
       const toastEl = document.getElementById('toast');
 
       function resizeHandOverlay() {
-        handOverlay.width = window.innerWidth;
-        handOverlay.height = window.innerHeight;
+        const w = cameraOverlay.clientWidth || 218;
+        const h = cameraOverlay.clientHeight || 158;
+        cameraOverlay.width = w;
+        cameraOverlay.height = h;
       }
       resizeHandOverlay();
 
@@ -1091,6 +1116,83 @@
         toastTimer = setTimeout(function () {
           toastEl.classList.remove('show');
         }, duration || 2600);
+      }
+
+      // ============================================================
+      // SCI-FI BIOMETRIC SOUND EFFECTS (Web Audio API - zero files!)
+      // ============================================================
+      let sfxCtx = null;
+      function getSfxCtx() {
+        try {
+          if (!sfxCtx) {
+            const AC = window.AudioContext || window.webkitAudioContext;
+            if (AC) sfxCtx = new AC();
+          }
+          if (sfxCtx && sfxCtx.state === 'suspended') sfxCtx.resume();
+          return sfxCtx;
+        } catch (e) {
+          return null;
+        }
+      }
+
+      function playScanTick(progressPct) {
+        const ctx = getSfxCtx();
+        if (!ctx) return;
+        const now = ctx.currentTime;
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        // Rising futuristic biometric sonar pitch
+        const baseFreq = 420 + (progressPct / 100) * 680;
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(baseFreq, now);
+        osc.frequency.exponentialRampToValueAtTime(baseFreq * 1.18, now + 0.065);
+        gain.gain.setValueAtTime(0.001, now);
+        gain.gain.linearRampToValueAtTime(0.06, now + 0.012);
+        gain.gain.exponentialRampToValueAtTime(0.0008, now + 0.085);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(now);
+        osc.stop(now + 0.09);
+      }
+
+      function playScanSuccess(isTrang) {
+        const ctx = getSfxCtx();
+        if (!ctx) return;
+        const now = ctx.currentTime;
+        const notes = isTrang ? [523.25, 659.25, 783.99, 1046.5] : [493.88, 659.25, 987.77, 1318.5];
+        notes.forEach(function (freq, idx) {
+          const osc = ctx.createOscillator();
+          const gain = ctx.createGain();
+          const start = now + idx * 0.08;
+          osc.type = idx % 2 === 0 ? 'triangle' : 'sine';
+          osc.frequency.setValueAtTime(freq, start);
+          gain.gain.setValueAtTime(0.001, start);
+          gain.gain.linearRampToValueAtTime(0.09, start + 0.02);
+          gain.gain.exponentialRampToValueAtTime(0.0008, start + 0.55);
+          osc.connect(gain);
+          gain.connect(ctx.destination);
+          osc.start(start);
+          osc.stop(start + 0.58);
+        });
+      }
+
+      function playPinError() {
+        const ctx = getSfxCtx();
+        if (!ctx) return;
+        const now = ctx.currentTime;
+        [0, 0.14].forEach(function (offset) {
+          const osc = ctx.createOscillator();
+          const gain = ctx.createGain();
+          osc.type = 'sawtooth';
+          osc.frequency.setValueAtTime(190, now + offset);
+          osc.frequency.linearRampToValueAtTime(135, now + offset + 0.1);
+          gain.gain.setValueAtTime(0.055, now + offset);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + offset + 0.11);
+          osc.connect(gain);
+          gain.connect(ctx.destination);
+          osc.start(now + offset);
+          osc.stop(now + offset + 0.12);
+        });
       }
 
       // ============================================================
@@ -1171,41 +1273,59 @@
       }
 
       // Draw glowing hand skeleton lines & red joints on fullscreen overlay (like IMG_4905!)
-      function drawFullscreenHandSkeleton(hands) {
-        handCtx.clearRect(0, 0, handOverlay.width, handOverlay.height);
-        if (!hands || hands.length === 0) return;
+      function mapVideoPointToBox(pt, boxW, boxH, videoEl) {
+        const vw = videoEl.videoWidth || 640;
+        const vh = videoEl.videoHeight || 480;
+        const videoAspect = vw / vh;
+        const boxAspect = boxW / boxH;
+        let renderW = boxW, renderH = boxH, offX = 0, offY = 0;
+        if (videoAspect > boxAspect) {
+          renderW = boxH * videoAspect;
+          offX = (boxW - renderW) / 2;
+        } else {
+          renderH = boxW / videoAspect;
+          offY = (boxH - renderH) / 2;
+        }
+        return {
+          x: offX + (1 - pt.x) * renderW,
+          y: offY + pt.y * renderH
+        };
+      }
 
-        const w = handOverlay.width;
-        const h = handOverlay.height;
+      function drawFullscreenHandSkeleton(hands) {
+        resizeHandOverlay();
+        const w = cameraOverlay.width;
+        const h = cameraOverlay.height;
+        handCtx.clearRect(0, 0, w, h);
+        if (!hands || hands.length === 0) return;
 
         handCtx.save();
         for (let hi = 0; hi < hands.length; hi++) {
           const lm = hands[hi];
 
-          // Glowing golden-yellow connecting lines
-          handCtx.lineWidth = 2.6;
-          handCtx.strokeStyle = 'rgba(255, 224, 92, 0.88)';
-          handCtx.shadowColor = 'rgba(255, 210, 60, 0.9)';
-          handCtx.shadowBlur = 10;
+          // Crisp golden-yellow lines right on top of hand inside small camera box!
+          handCtx.lineWidth = 2.0;
+          handCtx.strokeStyle = 'rgba(255, 224, 92, 0.95)';
+          handCtx.shadowColor = 'rgba(255, 210, 60, 0.85)';
+          handCtx.shadowBlur = 5;
 
           handCtx.beginPath();
           for (let ci = 0; ci < HAND_CONNECTIONS.length; ci++) {
-            const a = lm[HAND_CONNECTIONS[ci][0]];
-            const b = lm[HAND_CONNECTIONS[ci][1]];
-            handCtx.moveTo((1 - a.x) * w, a.y * h);
-            handCtx.lineTo((1 - b.x) * w, b.y * h);
+            const pA = mapVideoPointToBox(lm[HAND_CONNECTIONS[ci][0]], w, h, webcamEl);
+            const pB = mapVideoPointToBox(lm[HAND_CONNECTIONS[ci][1]], w, h, webcamEl);
+            handCtx.moveTo(pA.x, pA.y);
+            handCtx.lineTo(pB.x, pB.y);
           }
           handCtx.stroke();
 
-          // Glowing red joint dots
-          handCtx.fillStyle = '#ff334b';
-          handCtx.shadowColor = 'rgba(255, 50, 75, 0.95)';
-          handCtx.shadowBlur = 12;
+          // Crisp glowing red joint dots
+          handCtx.fillStyle = '#ff2d46';
+          handCtx.shadowColor = 'rgba(255, 45, 70, 0.9)';
+          handCtx.shadowBlur = 6;
           for (let i = 0; i < lm.length; i++) {
-            const px = (1 - lm[i].x) * w;
-            const py = lm[i].y * h;
+            const p = mapVideoPointToBox(lm[i], w, h, webcamEl);
             handCtx.beginPath();
-            handCtx.arc(px, py, i === 4 || i === 8 || i === 12 || i === 16 || i === 20 ? 5.2 : 4, 0, Math.PI * 2);
+            handCtx.arc(p.x, p.y, i === 4 || i === 8 || i === 12 || i === 16 || i === 20 ? 3.2 : 2.6, 0, Math.PI * 2);
             handCtx.fill();
           }
         }
@@ -1321,6 +1441,7 @@
         STATE.unlocked = true;
         STATE.verifiedUser = isTrang ? 'Thu Trang' : 'Tuấn Linh';
         scannerProgress.style.width = '100%';
+        playScanSuccess(isTrang);
 
         if (isTrang) {
           scannerStatus.className = 'scanner-status success-trang';
@@ -1343,6 +1464,7 @@
             webcamEl.play().catch(function () {});
             STATE.cameraActive = true;
             cameraBox.classList.add('visible');
+            resizeHandOverlay();
             btnCamera.classList.add('active');
             cameraLabel.textContent = 'Tắt Cam';
             cameraStatus.textContent = 'Sẵn sàng • ' + STATE.verifiedUser;
@@ -1352,6 +1474,7 @@
       }
 
       async function startPalmScanner() {
+        getSfxCtx();
         btnStartScan.disabled = true;
         scannerStatus.textContent = 'Đang khởi tạo cảm biến tĩnh mạch & AI...';
         const ok = await ensureMediaPipeAndCamera();
@@ -1384,6 +1507,7 @@
           pinBox.classList.add('error');
           scannerStatus.className = 'scanner-status error';
           scannerStatus.textContent = 'Mã PIN không đúng, vui lòng thử lại!';
+          playPinError();
           pinInput.value = '';
           pinInput.focus();
         }
@@ -1980,8 +2104,11 @@
 
       function stepPhoto(delta) {
         closeLetter();
+        STATE.prevFocusedIndex = STATE.focusedIndex;
+        STATE.prevSlideDir = delta >= 0 ? -1 : 1;
+        STATE.prevSlideOffset = 0;
         STATE.focusedIndex = (STATE.focusedIndex + delta + TOTAL_PHOTOS) % TOTAL_PHOTOS;
-        STATE.swipeSlideOffset = delta > 0 ? 7.5 : -7.5; // Smooth glide entry direction!
+        STATE.swipeSlideOffset = delta >= 0 ? 9.5 : -9.5; // Smooth glide entry!
         setMode('FOCUS', STATE.focusedIndex);
       }
 
@@ -2007,7 +2134,7 @@
         if (STATE.cameraActive) {
           STATE.cameraActive = false;
           STATE.handPresent = false;
-          handCtx.clearRect(0, 0, handOverlay.width, handOverlay.height);
+          handCtx.clearRect(0, 0, cameraOverlay.width, cameraOverlay.height);
           cameraBox.classList.remove('visible');
           btnCamera.classList.remove('active');
           cameraLabel.textContent = 'Camera';
@@ -2122,6 +2249,7 @@
               scanProgress = Math.min(100, scanProgress + 2.2);
               scannerProgress.style.width = scanProgress + '%';
               scannerStatus.textContent = 'Đang phân tích tĩnh mạch... ' + Math.round(scanProgress) + '%';
+              if (nowMs - STATE.lastScanTickMs > 130) { playScanTick(scanProgress); STATE.lastScanTickMs = nowMs; }
               nailScoreAccum += estimateTrangHandScore(lm, videoEl);
               scanFrames++;
               if (scanProgress >= 100) {
@@ -2143,7 +2271,7 @@
 
         // === PHASE 2: LIVE 3D TREE + GLOWING SKELETON OVERLAY ===
         if (!STATE.cameraActive) {
-          handCtx.clearRect(0, 0, handOverlay.width, handOverlay.height);
+          handCtx.clearRect(0, 0, cameraOverlay.width, cameraOverlay.height);
           return;
         }
 
@@ -2192,11 +2320,14 @@
           const p2 = classifyHand(h2);
 
           // A) PRAYER / NAMASTE HANDS ("chắp 2 tay kiểu niệm Phật") -> SANTA!
-          if (wristDist < palmAvg * 0.95 && midDist < palmAvg * 0.85 && h1[12].y < h1[0].y && h2[12].y < h2[0].y) {
+          const uprightHands = (h1[12].y < h1[0].y + 0.06) && (h2[12].y < h2[0].y + 0.06);
+          const palmsTogether = wristDist < palmAvg * 1.65 && midDist < palmAvg * 1.45;
+          const palmCentersDist = dist2D(h1[9], h2[9]);
+          if (uprightHands && (palmsTogether || palmCentersDist < palmAvg * 1.15)) {
             gesture = 'PRAYER';
           }
           // B) TWO-HAND HEART ("tạo hình trái tim") -> GIANT 3D HEART!
-          else if (indexTipDist < palmAvg * 1.15 && thumbTipDist < palmAvg * 1.15 && indexAboveThumb) {
+          else if (indexTipDist < palmAvg * 1.25 && thumbTipDist < palmAvg * 1.25 && indexAboveThumb) {
             gesture = 'HEART';
           }
           // C) FIST/PINCH ON ONE HAND + WAVE LEFT/RIGHT WITH THE OTHER HAND -> SMOOTH PHOTO SWIPE!
@@ -2208,13 +2339,13 @@
               closeLetter();
               setMode('FOCUS', STATE.focusedIndex);
             }
-            if (STATE.swipeLastX !== null && nowMs - STATE.swipeCooldown > 620) {
+            if (STATE.swipeLastX !== null && nowMs - STATE.swipeCooldown > 520) {
               const dx = curWaveX - STATE.swipeLastX;
-              if (dx > 0.095) {
+              if (dx > 0.062) {
                 stepPhoto(1);
                 STATE.swipeCooldown = nowMs;
                 cameraStatus.textContent = '→ Chuyển ảnh tiếp theo';
-              } else if (dx < -0.095) {
+              } else if (dx < -0.062) {
                 stepPhoto(-1);
                 STATE.swipeCooldown = nowMs;
                 cameraStatus.textContent = '← Chuyển ảnh trước';
@@ -2242,7 +2373,7 @@
           STATE.lastDetectedGesture = gesture;
           STATE.gestureStableSince = nowMs;
         }
-        if (nowMs - STATE.gestureStableSince < 240) return;
+        if (nowMs - STATE.gestureStableSince < 170) return;
 
         if (gesture === 'PRAYER') {
           cameraStatus.textContent = '🙏 Ông già Noel phát quà!';
@@ -2263,7 +2394,6 @@
           cameraStatus.textContent = '✊ Nắm tay: Hiện ảnh';
           if (STATE.appliedGesture !== 'SHOW_PHOTO') {
             closeLetter();
-            setSantaActive(false);
             setMode('FOCUS', STATE.focusedIndex);
             STATE.appliedGesture = 'SHOW_PHOTO';
           }
@@ -2271,7 +2401,6 @@
           cameraStatus.textContent = '🖐 Xòe tay: Bung tỏa';
           if (STATE.appliedGesture !== 'OPEN') {
             closeLetter();
-            setSantaActive(false);
             setMode('SCATTER');
             STATE.appliedGesture = 'OPEN';
           }
@@ -2322,9 +2451,13 @@
           STATE.curRotY += (STATE.targetRotY - STATE.curRotY) * 0.09;
           STATE.curRotX += (STATE.targetRotX - STATE.curRotX) * 0.09;
         } else {
-          STATE.curPosX *= 0.9;
-          STATE.curPosY *= 0.9;
-          STATE.swipeSlideOffset *= 0.84; // Silky horizontal slide settle!
+          STATE.curPosX *= 0.88;
+          STATE.curPosY *= 0.88;
+          STATE.swipeSlideOffset *= 0.80; // Silky exponential glide!
+          if (STATE.prevFocusedIndex >= 0) {
+            STATE.prevSlideOffset += (STATE.prevSlideDir * 11.5 - STATE.prevSlideOffset) * 0.14;
+            if (Math.abs(STATE.prevSlideOffset) > 10.5) STATE.prevFocusedIndex = -1;
+          }
         }
 
         rootGroup.position.set(STATE.curPosX, STATE.curPosY, 0);
@@ -2460,16 +2593,23 @@
             p.borderMat.opacity = 0.45;
           } else if (STATE.mode === 'FOCUS') {
             if (i === STATE.focusedIndex) {
-              p.group.position.lerp(worldFocusTarget, 0.11);
+              p.group.position.lerp(worldFocusTarget, 0.13);
+              p.group.quaternion.slerp(tempQuat.copy(camera.quaternion).premultiply(invRootQuat), 0.14);
+              p.group.scale.lerp(tempVec.set(2.24, 2.24, 2.24), 0.13);
+              p.borderMat.opacity = 0.92;
+            } else if (i === STATE.prevFocusedIndex) {
+              const exitTarget = tempVec.set(STATE.prevSlideOffset, 0.35, -13.5).applyMatrix4(camera.matrixWorld);
+              rootGroup.worldToLocal(exitTarget);
+              p.group.position.lerp(exitTarget, 0.14);
               p.group.quaternion.slerp(tempQuat.copy(camera.quaternion).premultiply(invRootQuat), 0.12);
-              p.group.scale.lerp(tempVec.set(2.22, 2.22, 2.22), 0.11);
-              p.borderMat.opacity = 0.9;
+              p.group.scale.lerp(tempVec.set(1.15, 1.15, 1.15), 0.12);
+              p.borderMat.opacity = 0.28;
             } else {
               tempVec.set(p.scatterPos.x * 1.32, p.scatterPos.y * 1.15 + Math.sin(t * 0.9 + p.driftPhase) * 0.3, p.scatterPos.z * 1.15 - 6.8);
               p.group.position.lerp(tempVec, 0.065);
               p.group.quaternion.slerp(tempQuat.copy(camera.quaternion).premultiply(invRootQuat), 0.08);
-              p.group.scale.lerp(tempVec.set(0.56, 0.56, 0.56), 0.08);
-              p.borderMat.opacity = 0.12;
+              p.group.scale.lerp(tempVec.set(0.54, 0.54, 0.54), 0.08);
+              p.borderMat.opacity = 0.1;
             }
           }
         }
