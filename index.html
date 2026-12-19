@@ -874,7 +874,7 @@
 
   <div class="hero-title">
     <h1>Merry Christmas</h1>
-    <p id="subtitle">Nắm tay: Xem ảnh • 2 tay (Nắm + Phẩy): Chuyển ảnh • Chắp tay: Ông già Noel</p>
+    <p id="subtitle">Xòe: Bung tỏa • Nắm: Cây thông • OK: Xem ảnh • OK + Vẫy: Đổi ảnh • Chắp tay: Ông già Noel</p>
   </div>
 
   <div class="top-actions">
@@ -2218,8 +2218,9 @@
         const extCount = [indexUp, middleUp, ringUp, pinkyUp].filter(Boolean).length;
         const pinchDist = dist2D(lm[4], lm[8]);
 
+        // OK sign: thumb tip touches index tip forming a circle, with middle & ring/pinky extended!
+        if (pinchDist < palmSize * 0.42 && middleUp && (ringUp || pinkyUp)) return 'OK';
         if (extCount === 0 && !thumbUp) return 'FIST';
-        if (pinchDist < palmSize * 0.34 && extCount <= 2) return 'PINCH';
         if (indexUp && !middleUp && !ringUp && !pinkyUp) return 'ONE';
         if (indexUp && middleUp && !ringUp && !pinkyUp) return 'TWO';
         if (indexUp && middleUp && ringUp && !pinkyUp) return 'THREE';
@@ -2330,11 +2331,11 @@
           else if (indexTipDist < palmAvg * 1.25 && thumbTipDist < palmAvg * 1.25 && indexAboveThumb) {
             gesture = 'HEART';
           }
-          // C) FIST/PINCH ON ONE HAND + WAVE LEFT/RIGHT WITH THE OTHER HAND -> SMOOTH PHOTO SWIPE!
-          else if ((p1 === 'FIST' || p1 === 'PINCH') || (p2 === 'FIST' || p2 === 'PINCH')) {
-            const mover = (p1 === 'FIST' || p1 === 'PINCH') ? h2 : h1;
+          // C) OK SIGN ON ONE HAND + WAVE LEFT/RIGHT WITH THE OTHER HAND -> SMOOTH PHOTO SWIPE!
+          else if (p1 === 'OK' || p2 === 'OK') {
+            const mover = (p1 === 'OK') ? h2 : h1;
             const curWaveX = 1 - mover[9].x; // Mirrored
-            cameraStatus.textContent = '✊ + 👋 Phẩy tay để đổi ảnh';
+            cameraStatus.textContent = '👌 + 👋 Vẫy tay để đổi ảnh';
             if (STATE.mode !== 'FOCUS') {
               closeLetter();
               setMode('FOCUS', STATE.focusedIndex);
@@ -2361,7 +2362,8 @@
         // Single-hand gesture detection
         if (gesture === 'NONE') {
           const p = classifyHand(hands[0]);
-          if (p === 'FIST' || p === 'PINCH') gesture = 'SHOW_PHOTO';
+          if (p === 'OK') gesture = 'SHOW_PHOTO';
+          else if (p === 'FIST') gesture = 'FIST';
           else if (p === 'OPEN') gesture = 'OPEN';
           else if (p === 'ONE') gesture = 'ONE';
           else if (p === 'TWO') gesture = 'TWO';
@@ -2390,8 +2392,15 @@
             setMode('HEART');
             STATE.appliedGesture = 'HEART';
           }
+        } else if (gesture === 'FIST') {
+          cameraStatus.textContent = '✊ Nắm tay: Cây thông';
+          if (STATE.appliedGesture !== 'FIST') {
+            closeLetter();
+            setMode('TREE');
+            STATE.appliedGesture = 'FIST';
+          }
         } else if (gesture === 'SHOW_PHOTO') {
-          cameraStatus.textContent = '✊ Nắm tay: Hiện ảnh';
+          cameraStatus.textContent = '👌 OK: Hiện ảnh';
           if (STATE.appliedGesture !== 'SHOW_PHOTO') {
             closeLetter();
             setMode('FOCUS', STATE.focusedIndex);
